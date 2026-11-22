@@ -92,6 +92,9 @@ export default function Ideas() {
   const [requests, setRequests] = useState([]); // live items
   const [trashed, setTrashed] = useState([]); // my own items in the trash (only I can see them)
   const [showTrash, setShowTrash] = useState(false);
+  // My own things an admin removed after they were reported (only I see these).
+  const [removedMine, setRemovedMine] = useState([]);
+  const [showRemoved, setShowRemoved] = useState(false);
   const [comments, setComments] = useState({});
 
   // Sharing: my current choice for showing my name on feedback
@@ -242,8 +245,9 @@ export default function Ideas() {
     const reqRes = await fetch(`${SUPABASE_URL}/rest/v1/feedback_items?select=*&order=created_at.desc`, { headers: getAuthHeaders(false), cache: 'no-store' });
     const reqData = await reqRes.json();
     const rows = Array.isArray(reqData) ? reqData : [];
-    setRequests(rows.filter(r => !r.deleted_at));
-    setTrashed(rows.filter(r => r.deleted_at));
+    setRequests(rows.filter(r => !r.deleted_at && !r.removed_at));
+    setTrashed(rows.filter(r => r.deleted_at && !r.removed_at));
+    setRemovedMine(rows.filter(r => r.removed_at));
   };
 
   const loadComments = async () => {
@@ -361,7 +365,7 @@ export default function Ideas() {
   const hasVoted = (requestId) => !!user && !!requests.find(r => r.id === requestId)?.i_voted;
   // Comments still in the trash show only to their author, in place.
   const getComments = (requestId) => comments[requestId] || [];
-  const liveComments = (requestId) => getComments(requestId).filter(c => !c.deleted_at);
+  const liveComments = (requestId) => getComments(requestId).filter(c => !c.deleted_at && !c.removed_at);
   // The name on a post, comment or suggestion: shown only when the person shares it.
   const authorLabel = (row) => row?.author_name || 'Anonymous';
   const myName = (userProfile?.display_name || '').trim();
@@ -375,7 +379,7 @@ export default function Ideas() {
   const getRequest = (requestId) => requests.find(r => r.id === requestId);
   const suggestionItems = (sg) => (Array.isArray(sg.request_ids) && sg.request_ids.length > 0 ? sg.request_ids : [sg.request_a, sg.request_b]).filter(Boolean);
   const pendingForRequest = (requestId) =>
-    suggestions.filter(sg => sg.status === 'pending' && suggestionItems(sg).includes(requestId));
+    suggestions.filter(sg => sg.status === 'pending' && !sg.removed_at && suggestionItems(sg).includes(requestId));
   // Declined before: any declined suggestion that put two or more of these items together.
   const declinedAmong = (ids) =>
     suggestions.filter(sg => sg.status === 'declined' && suggestionItems(sg).filter(id => ids.includes(id)).length >= 2);
@@ -1570,6 +1574,14 @@ export default function Ideas() {
 
                 {reqComments.map(c => {
                   // In the trash: only its author sees it, here in place.
+                  // Removed by an admin after a report: only its author sees this.
+                  if (c.removed_at) {
+                    return (
+                      <div key={c.id} style={{ marginBottom: '0.75rem', fontSize: '0.8rem', color: '#838C95', fontStyle: 'italic', padding: '0.4rem 0.6rem', border: '1px dashed #C3552288', borderRadius: '0.375rem' }}>
+                        <i className="ti ti-flag" aria-hidden="true"></i> Your comment was removed by an admin after it was reported. Only you can see this note.
+                      </div>
+                    );
+                  }
                   if (c.deleted_at) {
                     return (
                       <div key={c.id} style={{ marginBottom: '0.75rem', fontSize: '0.8rem', color: '#838C95', fontStyle: 'italic', padding: '0.4rem 0.6rem', border: '1px dashed #334155', borderRadius: '0.375rem' }}>
@@ -2043,6 +2055,42 @@ export default function Ideas() {
 
         {/* The trash: deleted feedback can be restored for 30 days, then it's
             gone for good. Only the person who posted it can see or restore it. */}
+        {/* Things of mine an admin removed after a report. Only I see these,
+            and they can't be edited or restored. */}
+        {user && (removedMine.length > 0 || suggestions.some(sg => sg.removed_at && sg.is_mine)) && (() => {
+          const removedSuggestions = suggestions.filter(sg => sg.removed_at && sg.is_mine);
+          return (
+            <div style={{ marginTop: '2rem' }}>
+              <button onClick={() => setShowRemoved(!showRemoved)} style={{ ...s.btnSec, display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                <i className="ti ti-flag" aria-hidden="true"></i>
+                Removed by an admin ({removedMine.length + removedSuggestions.length})
+                <i className={`ti ti-chevron-${showRemoved ? 'up' : 'down'}`} aria-hidden="true"></i>
+              </button>
+              {showRemoved && (
+                <div style={{ ...s.card, padding: '0.75rem', marginTop: '0.5rem' }}>
+                  <p style={{ color: '#838C95', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>
+                    After someone reported these, a platform health admin decided to take them off the Feedback page. Nobody else can see them, and they can't be edited or restored. Only you can see this list.
+                  </p>
+                  {removedMine.map(r => (
+                    <div key={r.id} style={{ padding: '0.5rem 0', borderTop: '1px solid #334155', fontSize: '0.875rem' }}>
+                      <div style={{ color: '#e2e8f0' }}>{r.title}</div>
+                      <div style={{ color: '#838C95', fontSize: '0.75rem' }}>Your feedback · removed {new Date(r.removed_at).toLocaleDateString()}</div>
+                    </div>
+                  ))}
+                  {removedSuggestions.map(sg => (
+                    <div key={sg.id} style={{ padding: '0.5rem 0', borderTop: '1px solid #334155', fontSize: '0.875rem' }}>
+                      <div style={{ color: '#e2e8f0' }}>{sg.note ? `"${sg.note}"` : 'Suggested link'}</div>
+                      <div style={{ color: '#838C95', fontSize: '0.75rem' }}>
+                        Your suggestion linking {suggestionItems(sg).map(id => getRequest(id)?.title).filter(Boolean).join(', ') || 'feedback items'} · removed {new Date(sg.removed_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {user && trashed.length > 0 && (
           <div style={{ marginTop: '2rem' }}>
             <button onClick={() => setShowTrash(!showTrash)} style={{ ...s.btnSec, display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
