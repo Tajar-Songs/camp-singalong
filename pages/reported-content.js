@@ -13,8 +13,12 @@ import { SUPABASE_URL, authHeaders, errorDetail, GREY_TEXT, DANGER_TEXT } from '
 //   - Who posted it and who reported it are never shown. (Seeing someone's
 //     display name, or their other posts, is planned for later and will need
 //     two admins to agree.)
-//   - Reporting and closing are recorded in the audit trail, under
-//     moderation and safety.
+//   - Closing a report needs a decision: not a concern, a concern left up,
+//     or a concern removed (a note on what's being done is required for
+//     either "concern"). Removing takes it off the site; the person who
+//     posted it sees that an admin removed it.
+//   - Reporting, closing and removing are recorded in the audit trail
+//     automatically, under moderation and safety.
 // Reports and their copies are kept with no end date until a retention policy
 // is decided.
 
@@ -28,8 +32,15 @@ const STATE_WORDS = {
   'as reported': { text: 'Still up, unchanged', color: GREY_TEXT },
   edited: { text: 'Edited since it was reported', color: '#6882B6' },
   deleted: { text: 'Deleted by the person who posted it (in their trash)', color: DANGER_TEXT },
-  removed: { text: 'Gone from the site (this copy is all that\'s left)', color: DANGER_TEXT }
+  removed: { text: 'Gone from the site (this copy is all that\'s left)', color: DANGER_TEXT },
+  'removed by admin': { text: 'Removed by an admin', color: DANGER_TEXT }
 };
+
+const DECISIONS = [
+  { value: 'not_concern', label: 'No, not a concern', closed: 'Not a concern' },
+  { value: 'concern_kept', label: 'Yes, a concern, but leave it up', closed: 'A concern, left up' },
+  { value: 'concern_removed', label: 'Yes, a concern, and remove it', closed: 'A concern, removed' }
+];
 
 const rpc = async (name, body = {}) => {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
@@ -44,6 +55,7 @@ export default function ReportedContent() {
   const [reports, setReports] = useState([]);
   const [statusFilter, setStatusFilter] = useState('open'); // 'open' | 'closed' | 'all'
   const [closingId, setClosingId] = useState(null);
+  const [decision, setDecision] = useState('');
   const [outcome, setOutcome] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -74,9 +86,10 @@ export default function ReportedContent() {
     if (busy) return;
     setBusy(true);
     try {
-      await rpc('close_concern_report', { p_report_id: id, p_outcome: outcome });
-      notify.success('Report closed');
+      await rpc('close_concern_report', { p_report_id: id, p_decision: decision, p_outcome: outcome });
+      notify.success(decision === 'concern_removed' ? 'Removed, and the report is closed' : 'Report closed');
       setClosingId(null);
+      setDecision('');
       setOutcome('');
       await loadReports();
     } catch (error) {
@@ -172,23 +185,46 @@ export default function ReportedContent() {
 
               {r.status === 'closed' && (
                 <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: '#cbd5e1' }}>
-                  <strong>Outcome:</strong> {r.outcome || <em style={{ color: GREY_TEXT }}>No note</em>}
+                  <strong>Decision:</strong> {(DECISIONS.find(d => d.value === r.decision) || {}).closed || <em style={{ color: GREY_TEXT }}>None recorded</em>}
+                  <br />
+                  <strong>What's being done:</strong> {r.outcome || <em style={{ color: GREY_TEXT }}>No note</em>}
                 </p>
               )}
 
               {r.status === 'open' && (
-                closing ? (
-                  <div style={{ marginTop: '0.75rem' }}>
-                    <label htmlFor={`outcome-${r.id}`} style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.3rem' }}>What did you decide? (optional, kept in the audit trail)</label>
-                    <textarea id={`outcome-${r.id}`} value={outcome} onChange={(e) => setOutcome(e.target.value)} style={{ ...s.input, minHeight: '4rem', marginBottom: '0.5rem' }} />
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <button type="button" onClick={() => closeReport(r.id)} disabled={busy} style={{ ...s.primary, opacity: busy ? 0.5 : 1 }}>Close report</button>
-                      <button type="button" onClick={() => { setClosingId(null); setOutcome(''); }} style={s.secondary}>Cancel</button>
+                closing ? (() => {
+                  const isConcern = decision === 'concern_kept' || decision === 'concern_removed';
+                  const blocked = busy || !decision || (isConcern && !outcome.trim());
+                  return (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <label htmlFor={`decision-${r.id}`} style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                        Is this a concern? <span style={{ color: DANGER_TEXT }}>*</span>
+                      </label>
+                      <select id={`decision-${r.id}`} value={decision} onChange={(e) => setDecision(e.target.value)} style={{ ...s.input, width: 'auto', minWidth: '18rem', marginBottom: '0.75rem' }}>
+                        <option value="">Choose…</option>
+                        {DECISIONS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
+                      </select>
+                      <label htmlFor={`outcome-${r.id}`} style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                        What's being done about it? {isConcern ? <span style={{ color: DANGER_TEXT }}>*</span> : <span style={{ color: GREY_TEXT }}>(optional)</span>}
+                      </label>
+                      <textarea id={`outcome-${r.id}`} value={outcome} onChange={(e) => setOutcome(e.target.value)} style={{ ...s.input, minHeight: '4rem', marginBottom: '0.5rem' }} />
+                      {decision === 'concern_removed' && (
+                        <p style={{ color: DANGER_TEXT, fontSize: '0.85rem', margin: '0 0 0.5rem' }}>
+                          This takes it off the Feedback page for everyone. The person who posted it will see that an admin removed it, and won't be able to edit or restore it. The copy here is kept, and any other open reports about it are closed too.
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button type="button" onClick={() => closeReport(r.id)} disabled={blocked}
+                          style={{ ...s.primary, ...(decision === 'concern_removed' ? { background: '#C35522' } : {}), opacity: blocked ? 0.5 : 1 }}>
+                          {decision === 'concern_removed' ? 'Remove it and close' : 'Close report'}
+                        </button>
+                        <button type="button" onClick={() => { setClosingId(null); setDecision(''); setOutcome(''); }} style={s.secondary}>Cancel</button>
+                      </div>
                     </div>
-                  </div>
-                ) : (
+                  );
+                })() : (
                   <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button type="button" onClick={() => { setClosingId(r.id); setOutcome(''); }} style={s.primary}>Close report…</button>
+                    <button type="button" onClick={() => { setClosingId(r.id); setDecision(''); setOutcome(''); }} style={s.primary}>Decide and close…</button>
                     {(r.current_state === 'as reported' || r.current_state === 'edited') && (
                       <Link href="/ideas" style={{ color: ADMIN_TEXT, fontSize: '0.85rem' }}>Go to the Feedback page</Link>
                     )}
