@@ -128,15 +128,18 @@ export default function Home() {
     setAuthLoading(true);
     setAuthError('');
     try {
-      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : 'https://tajar.fun/auth/callback';
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+      // Supabase's REST API reads the return address only from the
+      // redirect_to query parameter (options.emailRedirectTo is the
+      // supabase-js library's shape and is ignored here). Without it,
+      // Supabase sends people back to the page they asked from.
+      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : 'https://tajar.org/auth/callback';
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/signup?redirect_to=${encodeURIComponent(redirectUrl)}`, {
         method: 'POST',
         headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: authEmail,
           password: authPassword,
-          data: { display_name: authDisplayName || authEmail },
-          options: { emailRedirectTo: redirectUrl }
+          data: { display_name: authDisplayName || authEmail }
         })
       });
       const data = await res.json();
@@ -173,11 +176,12 @@ export default function Home() {
     setAuthLoading(true);
     setAuthError('');
     try {
-      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : 'https://tajar.fun/auth/callback';
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/magiclink`, {
+      // See handleSignUp: the return address must go in redirect_to.
+      const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : 'https://tajar.org/auth/callback';
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/magiclink?redirect_to=${encodeURIComponent(redirectUrl)}`, {
         method: 'POST',
         headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: authEmail, options: { emailRedirectTo: redirectUrl } })
+        body: JSON.stringify({ email: authEmail })
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error.message || data.error_description);
