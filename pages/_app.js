@@ -37,6 +37,19 @@ export default function App({ Component, pageProps }) {
   }, []);
   const dismissNotice = (id) => setNotices(prev => prev.filter(n => n.id !== id));
 
+  // "We've moved" notice: shown once to people who arrive from an old
+  // tajar.fun link (next.config.js adds ?moved=1 when it sends them here).
+  // Unlike other messages it stays until closed, since it asks people to
+  // do something (update bookmarks). The ?moved=1 is then removed from the
+  // address, so refreshing or bookmarking the page doesn't show it again.
+  const [showMovedNotice, setShowMovedNotice] = useState(false);
+  useEffect(() => {
+    if (!router.isReady || router.query.moved !== '1') return;
+    setShowMovedNotice(true);
+    const { moved, ...rest } = router.query;
+    router.replace({ pathname: router.pathname, query: rest }, undefined, { shallow: true });
+  }, [router.isReady, router.query.moved]);
+
   useEffect(() => {
     checkAuth();
     
@@ -455,7 +468,7 @@ export default function App({ Component, pageProps }) {
       {/* Shared page messages - always just below the nav bar, above page
           content but under the nav's own dropdown. Each type has its own
           icon and label, never color alone (style guide: Accessibility). */}
-      {notices.length > 0 && (
+      {(notices.length > 0 || showMovedNotice) && (
         <div
           className="app-notices"
           style={{
@@ -464,6 +477,32 @@ export default function App({ Component, pageProps }) {
             width: 'min(26rem, calc(100vw - 2rem))', fontFamily: "'Atkinson Hyperlegible', sans-serif"
           }}
         >
+          {showMovedNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: 'flex', alignItems: 'flex-start', gap: '0.6rem',
+                background: '#1e293b', color: '#fff', border: '1px solid #334155',
+                borderLeft: '4px solid #6882B6', borderRadius: '0.5rem',
+                padding: '0.75rem 0.85rem', fontSize: '0.875rem', lineHeight: 1.4,
+                boxShadow: '0 6px 18px rgba(0,0,0,0.35)'
+              }}
+            >
+              <i className="ti ti-home-move" style={{ color: '#6882B6', fontSize: '1.1rem', marginTop: '0.05rem' }} aria-hidden="true"></i>
+              <span style={{ flex: 1 }}>
+                <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Note: </span>
+                Tajar's Songbook has moved to tajar.org. Please update your bookmarks. If you were logged in before, you'll need to log in once here.
+              </span>
+              <button
+                onClick={() => setShowMovedNotice(false)}
+                aria-label="Dismiss message"
+                style={{ background: 'none', border: 'none', color: '#838C95', cursor: 'pointer', padding: 0, fontSize: '1rem' }}
+              >
+                <i className="ti ti-x" aria-hidden="true"></i>
+              </button>
+            </div>
+          )}
           {notices.map(n => {
             const kind = {
               success: { icon: 'ti-circle-check', color: '#3B9B73', label: 'Done' },
