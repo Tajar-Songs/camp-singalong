@@ -2,7 +2,7 @@ import '../styles/globals.css'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { fetchUserRoleKeys, hasAnyRole } from '../lib/roles'
 import { fetchMyPermissions, hasPermission } from '../lib/permissions'
 
@@ -37,6 +37,12 @@ export default function App({ Component, pageProps }) {
   }, []);
   const dismissNotice = (id) => setNotices(prev => prev.filter(n => n.id !== id));
 
+  // The nav bar's real height. It grows when its links wrap onto two lines
+  // (medium-width windows), so messages are placed from this measurement
+  // rather than a fixed guess that the taller bar would cover.
+  const navRef = useRef(null);
+  const [navHeight, setNavHeight] = useState(48);
+
   // "We've moved" notice: shown once to people who arrive from an old
   // tajar.fun link (next.config.js adds ?moved=1 when it sends them here).
   // Unlike other messages it stays until closed, since it asks people to
@@ -69,6 +75,16 @@ export default function App({ Component, pageProps }) {
       window.removeEventListener('auth-changed', handleAuthChange);
     };
   }, []);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => setNavHeight(el.offsetHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [checking]);
 
   // Close nav when route changes
   useEffect(() => {
@@ -253,7 +269,7 @@ export default function App({ Component, pageProps }) {
       
       {/* Navigation bar - show when done checking */}
       {!checking && (
-        <nav style={navStyle}>
+        <nav ref={navRef} style={navStyle}>
           <div style={navContainerStyle}>
             {/* Left: Logo/Brand - moonlight-treated since there's no real
                 designed logo yet; this gives the wordmark more identity in
@@ -472,7 +488,7 @@ export default function App({ Component, pageProps }) {
         <div
           className="app-notices"
           style={{
-            position: 'fixed', top: !checking ? '3.75rem' : '1rem', right: '1rem',
+            position: 'fixed', top: !checking ? `${navHeight + 12}px` : '1rem', right: '1rem',
             zIndex: 9990, display: 'flex', flexDirection: 'column', gap: '0.5rem',
             width: 'min(26rem, calc(100vw - 2rem))', fontFamily: "'Atkinson Hyperlegible', sans-serif"
           }}
