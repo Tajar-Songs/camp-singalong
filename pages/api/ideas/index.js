@@ -3,7 +3,7 @@
 
 const SUPABASE_URL = 'https://xjkboyiszwrclireyecd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_E8eTKRrsLnSHEYMD2V2MhQ_S9XUSV5l';
-const SITE_URL = 'https://www.tajar.fun';
+const SITE_URL = 'https://tajar.org';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
